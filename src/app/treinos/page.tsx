@@ -196,5 +196,44 @@ export default function TrainingPage(){
  <h2>Participantes ({selected.length})</h2><p>Atletas do mesmo clube e época. Apenas os selecionados serão inscritos.</p>
  {ready&&!athletes.length&&<p>Não existem atletas disponíveis.</p>}
  {athletes.map(a=><p key={a.id}><label><input type="checkbox" checked={selected.includes(a.id)} onChange={e=>setSelected(s=>e.target.checked?[...s,a.id]:s.filter(id=>id!==a.id))}/>{a.full_name||"Atleta "+a.id.slice(0,8)}</label></p>)}
- <button type="submit" disabled={!ready||busy}>Criar treino</button></fieldset></form><p role="status">{message}</p><section className="card"><h2>Os meus treinos atribuídos</h2><p>Sessões em que participas como atleta, mesmo que também sejas treinador.</p>{sessionError?<p role="alert">{sessionError}</p>:sessionLoading?<p>A carregar sessões...</p>:assignedSessions.length===0?<p>Sem sessões atribuídas.</p>:<ul>{assignedSessions.map(renderSession)}</ul>}</section><section className="card"><h2>Treinos das minhas equipas</h2><p>Sessões das equipas em que és treinador. Um treino pode aparecer nas duas listas quando também participas como atleta.</p>{sessionError?<p role="alert">{sessionError}</p>:sessionLoading?<p>A carregar sessões...</p>:coachedSessions.length===0?<p>Sem sessões das tuas equipas.</p>:<ul>{coachedSessions.map(renderCoachedSession)}</ul>}</section></main>
+ <button type="submit" disabled={!ready||busy}>Criar treino</button></fieldset></form><p role="status">{message}</p>{teams.some(t=>t.id===teamId)&&<WeeklySchedules key={teamId} teamId={teamId}/>}<section className="card"><h2>Os meus treinos atribuídos</h2><p>Sessões em que participas como atleta, mesmo que também sejas treinador.</p>{sessionError?<p role="alert">{sessionError}</p>:sessionLoading?<p>A carregar sessões...</p>:assignedSessions.length===0?<p>Sem sessões atribuídas.</p>:<ul>{assignedSessions.map(renderSession)}</ul>}</section><section className="card"><h2>Treinos das minhas equipas</h2><p>Sessões das equipas em que és treinador. Um treino pode aparecer nas duas listas quando também participas como atleta.</p>{sessionError?<p role="alert">{sessionError}</p>:sessionLoading?<p>A carregar sessões...</p>:coachedSessions.length===0?<p>Sem sessões das tuas equipas.</p>:<ul>{coachedSessions.map(renderCoachedSession)}</ul>}</section></main>
+}
+
+type WeeklySchedule={id:string;weekday:number;starts_at:string;ends_at:string;location:string|null;active:boolean};
+const weekdays=["Segunda-feira","Terça-feira","Quarta-feira","Quinta-feira","Sexta-feira","Sábado","Domingo"];
+function WeeklySchedules({teamId}:{teamId:string}){
+ const [rows,setRows]=useState<WeeklySchedule[]>([]);
+ const [day,setDay]=useState(1),[start,setStart]=useState(""),[end,setEnd]=useState(""),[location,setLocation]=useState("");
+ const [busy,setBusy]=useState(false),[loading,setLoading]=useState(true),[error,setError]=useState(""),[revision,setRevision]=useState(0);
+ useEffect(()=>{let active=true;setLoading(true);setError("");
+  void (async()=>{try{
+   const r=await supabase.from("training_weekly_schedules").select("id,weekday,starts_at,ends_at,location,active").eq("team_id",teamId).order("weekday").order("starts_at");
+   if(!active)return;
+   if(r.error)throw new Error(r.error.message);
+   setRows(r.data??[]);
+  }catch(e){if(active){setRows([]);setError(e instanceof Error?e.message:"Erro ao carregar horários.")}}
+  finally{if(active)setLoading(false)}})();
+  return()=>{active=false};
+ },[teamId,revision]);
+ async function add(){
+  if(busy||loading)return;
+  if(!start||!end||end<=start){setError("A hora de fim deve ser posterior à de início.");return}
+  setBusy(true);setError("");
+  try{
+   const r=await supabase.from("training_weekly_schedules").insert({team_id:teamId,weekday:day,starts_at:start,ends_at:end,location:location.trim()||null});
+   if(r.error)throw new Error(r.error.message);
+   setStart("");setEnd("");setLocation("");setRevision(v=>v+1);
+  }catch(e){setError(e instanceof Error?e.message:"Erro ao guardar horário.")}
+  finally{setBusy(false)}
+ }
+ return <section className="card"><h2>Horários semanais da equipa</h2><p>Horários habituais; guardar um horário não cria sessões automaticamente.</p>
+ <form onSubmit={e=>{e.preventDefault();void add()}}><fieldset disabled={busy||loading}>
+ <label>Dia<select value={day} onChange={e=>setDay(Number(e.target.value))}>{weekdays.map((d,i)=><option key={d} value={i+1}>{d}</option>)}</select></label>
+ <label>Início<input type="time" required value={start} onChange={e=>setStart(e.target.value)}/></label>
+ <label>Fim<input type="time" required value={end} onChange={e=>setEnd(e.target.value)}/></label>
+ <label>Local<input value={location} onChange={e=>setLocation(e.target.value)}/></label>
+ <button type="submit">Adicionar horário</button></fieldset></form>
+ {error&&<p role="alert">{error}</p>}
+ {loading?<p>A carregar horários...</p>:rows.length===0?<p>Sem horários configurados.</p>:<ul>{rows.map(r=><li key={r.id}>{weekdays[r.weekday-1]} · {r.starts_at.slice(0,5)}–{r.ends_at.slice(0,5)}{r.location?" · "+r.location:""} · {r.active?"Ativo":"Inativo"}</li>)}</ul>}
+ </section>
 }
