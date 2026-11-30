@@ -196,12 +196,13 @@ export default function TrainingPage(){
  <h2>Participantes ({selected.length})</h2><p>Atletas do mesmo clube e época. Apenas os selecionados serão inscritos.</p>
  {ready&&!athletes.length&&<p>Não existem atletas disponíveis.</p>}
  {athletes.map(a=><p key={a.id}><label><input type="checkbox" checked={selected.includes(a.id)} onChange={e=>setSelected(s=>e.target.checked?[...s,a.id]:s.filter(id=>id!==a.id))}/>{a.full_name||"Atleta "+a.id.slice(0,8)}</label></p>)}
- <button type="submit" disabled={!ready||busy}>Criar treino</button></fieldset></form><p role="status">{message}</p>{teams.some(t=>t.id===teamId)&&<WeeklySchedules key={teamId} teamId={teamId}/>}<section className="card"><h2>Os meus treinos atribuídos</h2><p>Sessões em que participas como atleta, mesmo que também sejas treinador.</p>{sessionError?<p role="alert">{sessionError}</p>:sessionLoading?<p>A carregar sessões...</p>:assignedSessions.length===0?<p>Sem sessões atribuídas.</p>:<ul>{assignedSessions.map(renderSession)}</ul>}</section><section className="card"><h2>Treinos das minhas equipas</h2><p>Sessões das equipas em que és treinador. Um treino pode aparecer nas duas listas quando também participas como atleta.</p>{sessionError?<p role="alert">{sessionError}</p>:sessionLoading?<p>A carregar sessões...</p>:coachedSessions.length===0?<p>Sem sessões das tuas equipas.</p>:<ul>{coachedSessions.map(renderCoachedSession)}</ul>}</section></main>
+ <button type="submit" disabled={!ready||busy}>Criar treino</button></fieldset></form><p role="status">{message}</p>{teams.some(t=>t.id===teamId)&&<WeeklySchedules key={teamId} teamId={teamId} participants={selected} ready={ready&&!busy} onCreated={()=>setRevision(v=>v+1)}/>}<section className="card"><h2>Os meus treinos atribuídos</h2><p>Sessões em que participas como atleta, mesmo que também sejas treinador.</p>{sessionError?<p role="alert">{sessionError}</p>:sessionLoading?<p>A carregar sessões...</p>:assignedSessions.length===0?<p>Sem sessões atribuídas.</p>:<ul>{assignedSessions.map(renderSession)}</ul>}</section><section className="card"><h2>Treinos das minhas equipas</h2><p>Sessões das equipas em que és treinador. Um treino pode aparecer nas duas listas quando também participas como atleta.</p>{sessionError?<p role="alert">{sessionError}</p>:sessionLoading?<p>A carregar sessões...</p>:coachedSessions.length===0?<p>Sem sessões das tuas equipas.</p>:<ul>{coachedSessions.map(renderCoachedSession)}</ul>}</section></main>
 }
 
 type WeeklySchedule={id:string;weekday:number;starts_at:string;ends_at:string;location:string|null;active:boolean};
 const weekdays=["Segunda-feira","Terça-feira","Quarta-feira","Quinta-feira","Sexta-feira","Sábado","Domingo"];
-function WeeklySchedules({teamId}:{teamId:string}){
+function WeeklySchedules({teamId,participants,ready,onCreated}:{teamId:string;participants:string[];ready:boolean;onCreated:()=>void}){
+ const [scheduleId,setScheduleId]=useState(""),[date,setDate]=useState(""),[sessionTitle,setSessionTitle]=useState("Treino"),[feedback,setFeedback]=useState("");
  const [rows,setRows]=useState<WeeklySchedule[]>([]);
  const [day,setDay]=useState(1),[start,setStart]=useState(""),[end,setEnd]=useState(""),[location,setLocation]=useState("");
  const [busy,setBusy]=useState(false),[loading,setLoading]=useState(true),[error,setError]=useState(""),[revision,setRevision]=useState(0);
@@ -226,6 +227,19 @@ function WeeklySchedules({teamId}:{teamId:string}){
   }catch(e){setError(e instanceof Error?e.message:"Erro ao guardar horário.")}
   finally{setBusy(false)}
  }
+ async function generate(){
+  if(busy||loading||!ready)return;
+  const schedule=rows.find(r=>r.id===scheduleId&&r.active);
+  const weekday=new Date(date+"T12:00:00Z").getUTCDay()||7;
+  if(!schedule||!date||weekday!==schedule.weekday||!sessionTitle.trim()){setError("Seleciona um horário ativo, uma data correspondente e um título.");return}
+  setBusy(true);setError("");setFeedback("");
+  try{
+   const r=await supabase.rpc("create_training_from_weekly_schedule",{p_schedule_id:schedule.id,p_date:date,p_title:sessionTitle.trim(),p_participants:participants});
+   if(r.error)throw new Error(r.error.message);
+   setFeedback("Treino criado com "+participants.length+" participantes.");setDate("");onCreated();
+  }catch(e){setError(e instanceof Error?e.message:"Erro ao gerar treino.")}
+  finally{setBusy(false)}
+ }
  return <section className="card"><h2>Horários semanais da equipa</h2><p>Horários habituais; guardar um horário não cria sessões automaticamente.</p>
  <form onSubmit={e=>{e.preventDefault();void add()}}><fieldset disabled={busy||loading}>
  <label>Dia<select value={day} onChange={e=>setDay(Number(e.target.value))}>{weekdays.map((d,i)=><option key={d} value={i+1}>{d}</option>)}</select></label>
@@ -235,5 +249,11 @@ function WeeklySchedules({teamId}:{teamId:string}){
  <button type="submit">Adicionar horário</button></fieldset></form>
  {error&&<p role="alert">{error}</p>}
  {loading?<p>A carregar horários...</p>:rows.length===0?<p>Sem horários configurados.</p>:<ul>{rows.map(r=><li key={r.id}>{weekdays[r.weekday-1]} · {r.starts_at.slice(0,5)}–{r.ends_at.slice(0,5)}{r.location?" · "+r.location:""} · {r.active?"Ativo":"Inativo"}</li>)}</ul>}
+ <h3>Gerar treino a partir de horário</h3><p>Utiliza os participantes selecionados no formulário acima ({participants.length}). Horas de Portugal continental.</p>
+ <form onSubmit={e=>{e.preventDefault();void generate()}}><fieldset disabled={busy||loading||!ready}>
+ <label>Horário<select required value={scheduleId} onChange={e=>setScheduleId(e.target.value)}><option value="">Seleciona...</option>{rows.filter(r=>r.active).map(r=><option key={r.id} value={r.id}>{weekdays[r.weekday-1]} · {r.starts_at.slice(0,5)}–{r.ends_at.slice(0,5)}</option>)}</select></label>
+ <label>Data<input type="date" required value={date} onChange={e=>setDate(e.target.value)}/></label>
+ <label>Título<input required value={sessionTitle} onChange={e=>setSessionTitle(e.target.value)}/></label>
+ <button type="submit">Gerar treino</button></fieldset></form>{feedback&&<p role="status">{feedback}</p>}
  </section>
 }
