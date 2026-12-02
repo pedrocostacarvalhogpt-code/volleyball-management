@@ -139,6 +139,9 @@ export default function TrainingPage(){
  </div>}</li>;
  const coachedSessions=sessions.filter(s=>teams.some(t=>t.id===s.team_id));
  const assignedSessions=sessions.filter(s=>Object.prototype.hasOwnProperty.call(participation,s.id));
+ const now=Date.now();
+ const upcomingSessions=assignedSessions.filter(s=>Date.parse(s.ends_at)>=now).sort((a,b)=>Date.parse(a.starts_at)-Date.parse(b.starts_at));
+ const pastSessions=assignedSessions.filter(s=>Date.parse(s.ends_at)<now).sort((a,b)=>Date.parse(b.starts_at)-Date.parse(a.starts_at));
  const [message,setMessage]=useState("A carregar equipas..."),[ready,setReady]=useState(false),[busy,setBusy]=useState(false);
  useEffect(()=>{let active=true;async function load(){
  const {data:{user}}=await supabase.auth.getUser();
@@ -196,7 +199,7 @@ export default function TrainingPage(){
  <h2>Participantes ({selected.length})</h2><p>Atletas do mesmo clube e época. Apenas os selecionados serão inscritos.</p>
  {ready&&!athletes.length&&<p>Não existem atletas disponíveis.</p>}
  {athletes.map(a=><p key={a.id}><label><input type="checkbox" checked={selected.includes(a.id)} onChange={e=>setSelected(s=>e.target.checked?[...s,a.id]:s.filter(id=>id!==a.id))}/>{a.full_name||"Atleta "+a.id.slice(0,8)}</label></p>)}
- <button type="submit" disabled={!ready||busy}>Criar treino</button></fieldset></form><p role="status">{message}</p>{teams.some(t=>t.id===teamId)&&<WeeklySchedules key={teamId} teamId={teamId} participants={selected} ready={ready&&!busy} onSelectParticipants={setSelected} onCreated={()=>setRevision(v=>v+1)}/>}<section className="card"><h2>Os meus treinos atribuídos</h2><p>Sessões em que participas como atleta, mesmo que também sejas treinador.</p>{sessionError?<p role="alert">{sessionError}</p>:sessionLoading?<p>A carregar sessões...</p>:assignedSessions.length===0?<p>Sem sessões atribuídas.</p>:<ul>{assignedSessions.map(renderSession)}</ul>}</section><section className="card"><h2>Treinos das minhas equipas</h2><p>Sessões das equipas em que és treinador. Um treino pode aparecer nas duas listas quando também participas como atleta.</p>{sessionError?<p role="alert">{sessionError}</p>:sessionLoading?<p>A carregar sessões...</p>:coachedSessions.length===0?<p>Sem sessões das tuas equipas.</p>:<ul>{coachedSessions.map(renderCoachedSession)}</ul>}</section></main>
+ <button type="submit" disabled={!ready||busy}>Criar treino</button></fieldset></form><p role="status">{message}</p>{teams.some(t=>t.id===teamId)&&<WeeklySchedules key={teamId} teamId={teamId} participants={selected} ready={ready&&!busy} onSelectParticipants={setSelected} onCreated={()=>setRevision(v=>v+1)}/>}<section className="card"><h2>Os meus treinos atribuídos</h2><p>Sessões em que participas como atleta, mesmo que também sejas treinador.</p>{sessionError?<p role="alert">{sessionError}</p>:sessionLoading?<p>A carregar sessões...</p>:assignedSessions.length===0?<p>Sem sessões atribuídas.</p>:<><h3>Próximos treinos</h3>{upcomingSessions.length?<ul>{upcomingSessions.map(renderSession)}</ul>:<p>Sem treinos futuros.</p>}<h3>Histórico</h3>{pastSessions.length?<ul>{pastSessions.map(renderSession)}</ul>:<p>Sem treinos anteriores.</p>}</>}</section><section className="card"><h2>Treinos das minhas equipas</h2><p>Sessões das equipas em que és treinador. Um treino pode aparecer nas duas listas quando também participas como atleta.</p>{sessionError?<p role="alert">{sessionError}</p>:sessionLoading?<p>A carregar sessões...</p>:coachedSessions.length===0?<p>Sem sessões das tuas equipas.</p>:<ul>{coachedSessions.map(renderCoachedSession)}</ul>}</section></main>
 }
 
 type WeeklySchedule={id:string;weekday:number;starts_at:string;ends_at:string;location:string|null;active:boolean};
