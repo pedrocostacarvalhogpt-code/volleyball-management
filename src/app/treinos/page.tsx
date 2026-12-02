@@ -196,12 +196,12 @@ export default function TrainingPage(){
  <h2>Participantes ({selected.length})</h2><p>Atletas do mesmo clube e época. Apenas os selecionados serão inscritos.</p>
  {ready&&!athletes.length&&<p>Não existem atletas disponíveis.</p>}
  {athletes.map(a=><p key={a.id}><label><input type="checkbox" checked={selected.includes(a.id)} onChange={e=>setSelected(s=>e.target.checked?[...s,a.id]:s.filter(id=>id!==a.id))}/>{a.full_name||"Atleta "+a.id.slice(0,8)}</label></p>)}
- <button type="submit" disabled={!ready||busy}>Criar treino</button></fieldset></form><p role="status">{message}</p>{teams.some(t=>t.id===teamId)&&<WeeklySchedules key={teamId} teamId={teamId} participants={selected} ready={ready&&!busy} onCreated={()=>setRevision(v=>v+1)}/>}<section className="card"><h2>Os meus treinos atribuídos</h2><p>Sessões em que participas como atleta, mesmo que também sejas treinador.</p>{sessionError?<p role="alert">{sessionError}</p>:sessionLoading?<p>A carregar sessões...</p>:assignedSessions.length===0?<p>Sem sessões atribuídas.</p>:<ul>{assignedSessions.map(renderSession)}</ul>}</section><section className="card"><h2>Treinos das minhas equipas</h2><p>Sessões das equipas em que és treinador. Um treino pode aparecer nas duas listas quando também participas como atleta.</p>{sessionError?<p role="alert">{sessionError}</p>:sessionLoading?<p>A carregar sessões...</p>:coachedSessions.length===0?<p>Sem sessões das tuas equipas.</p>:<ul>{coachedSessions.map(renderCoachedSession)}</ul>}</section></main>
+ <button type="submit" disabled={!ready||busy}>Criar treino</button></fieldset></form><p role="status">{message}</p>{teams.some(t=>t.id===teamId)&&<WeeklySchedules key={teamId} teamId={teamId} participants={selected} ready={ready&&!busy} onSelectParticipants={setSelected} onCreated={()=>setRevision(v=>v+1)}/>}<section className="card"><h2>Os meus treinos atribuídos</h2><p>Sessões em que participas como atleta, mesmo que também sejas treinador.</p>{sessionError?<p role="alert">{sessionError}</p>:sessionLoading?<p>A carregar sessões...</p>:assignedSessions.length===0?<p>Sem sessões atribuídas.</p>:<ul>{assignedSessions.map(renderSession)}</ul>}</section><section className="card"><h2>Treinos das minhas equipas</h2><p>Sessões das equipas em que és treinador. Um treino pode aparecer nas duas listas quando também participas como atleta.</p>{sessionError?<p role="alert">{sessionError}</p>:sessionLoading?<p>A carregar sessões...</p>:coachedSessions.length===0?<p>Sem sessões das tuas equipas.</p>:<ul>{coachedSessions.map(renderCoachedSession)}</ul>}</section></main>
 }
 
 type WeeklySchedule={id:string;weekday:number;starts_at:string;ends_at:string;location:string|null;active:boolean};
 const weekdays=["Segunda-feira","Terça-feira","Quarta-feira","Quinta-feira","Sexta-feira","Sábado","Domingo"];
-function WeeklySchedules({teamId,participants,ready,onCreated}:{teamId:string;participants:string[];ready:boolean;onCreated:()=>void}){
+function WeeklySchedules({teamId,participants,ready,onSelectParticipants,onCreated}:{teamId:string;participants:string[];ready:boolean;onSelectParticipants:(ids:string[])=>void;onCreated:()=>void}){
  const [scheduleId,setScheduleId]=useState(""),[date,setDate]=useState(""),[sessionTitle,setSessionTitle]=useState("Treino"),[feedback,setFeedback]=useState("");
  const [rows,setRows]=useState<WeeklySchedule[]>([]);
  const [day,setDay]=useState(1),[start,setStart]=useState(""),[end,setEnd]=useState(""),[location,setLocation]=useState("");
@@ -225,6 +225,25 @@ function WeeklySchedules({teamId,participants,ready,onCreated}:{teamId:string;pa
    if(r.error)throw new Error(r.error.message);
    setStart("");setEnd("");setLocation("");setRevision(v=>v+1);
   }catch(e){setError(e instanceof Error?e.message:"Erro ao guardar horário.")}
+  finally{setBusy(false)}
+ }
+ async function habitualParticipants(save:boolean){
+  if(busy||loading||!ready||!rows.some(r=>r.id===scheduleId&&r.active))return;
+  if(save&&!window.confirm("Substituir os participantes habituais deste horário pela seleção atual?"))return;
+  setBusy(true);setError("");setFeedback("");
+  try{
+   if(save){
+    const r=await supabase.rpc("set_weekly_training_participants",{p_schedule_id:scheduleId,p_participants:participants});
+    if(r.error)throw new Error(r.error.message);
+    setFeedback("Participantes habituais guardados.");
+   }else{
+    const r=await supabase.rpc("get_weekly_training_participants",{p_schedule_id:scheduleId});
+    if(r.error)throw new Error(r.error.message);
+    if(!Array.isArray(r.data)||!r.data.every((id:unknown)=>typeof id==="string"))throw new Error("Resposta inválida ao consultar participantes.");
+    onSelectParticipants(r.data);
+    setFeedback("Seleção habitual carregada. Podes ajustar os participantes antes de gerar o treino.");
+   }
+  }catch(e){setError(e instanceof Error?e.message:"Erro ao gerir participantes habituais.")}
   finally{setBusy(false)}
  }
  async function generate(){
@@ -252,6 +271,9 @@ function WeeklySchedules({teamId,participants,ready,onCreated}:{teamId:string;pa
  <h3>Gerar treino a partir de horário</h3><p>Utiliza os participantes selecionados no formulário acima ({participants.length}). Horas de Portugal continental.</p>
  <form onSubmit={e=>{e.preventDefault();void generate()}}><fieldset disabled={busy||loading||!ready}>
  <label>Horário<select required value={scheduleId} onChange={e=>setScheduleId(e.target.value)}><option value="">Seleciona...</option>{rows.filter(r=>r.active).map(r=><option key={r.id} value={r.id}>{weekdays[r.weekday-1]} · {r.starts_at.slice(0,5)}–{r.ends_at.slice(0,5)}</option>)}</select></label>
+ <p>Os participantes habituais são guardados por horário. Carregar a lista substitui a seleção atual; alterações pontuais não modificam a lista habitual.</p>
+ <button type="button" disabled={!scheduleId} onClick={()=>void habitualParticipants(false)}>Carregar participantes habituais</button>
+ <button type="button" disabled={!scheduleId} onClick={()=>void habitualParticipants(true)}>Guardar seleção como habitual</button>
  <label>Data<input type="date" required value={date} onChange={e=>setDate(e.target.value)}/></label>
  <label>Título<input required value={sessionTitle} onChange={e=>setSessionTitle(e.target.value)}/></label>
  <button type="submit">Gerar treino</button></fieldset></form>{feedback&&<p role="status">{feedback}</p>}
