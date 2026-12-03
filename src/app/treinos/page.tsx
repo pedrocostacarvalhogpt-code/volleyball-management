@@ -9,6 +9,7 @@ export default function TrainingPage(){
  const [athletes,setAthletes]=useState<Athlete[]>([]),[selected,setSelected]=useState<string[]>([]);
  const [title,setTitle]=useState("Treino"),[start,setStart]=useState(""),[end,setEnd]=useState(""),[location,setLocation]=useState("");
  const [sessions,setSessions]=useState<Session[]>([]);
+ const [assigned,setAssigned]=useState<Session[]>([]);
  const [participation,setParticipation]=useState<Record<string,{confirmation_status:string|null;attendance_status:string|null}>>({});
  const [attendanceSession,setAttendanceSession]=useState<string|null>(null);
  const [roster,setRoster]=useState<{user_id:string;attendance_status:string|null;confirmation_status:string|null;name:string}[]>([]);
@@ -106,15 +107,31 @@ export default function TrainingPage(){
  setSessionLoading(true);
  const {data:{user},error:authError}=await supabase.auth.getUser();
  if(!active)return;
- if(authError||!user){setSessions([]);setParticipation({});setSessionError(authError?.message??"Inicia sessão para consultar os treinos.");setSessionLoading(false);return}
- const [r,p]=await Promise.all([
+ if(authError||!user){setSessions([]);setAssigned([]);setParticipation({});setSessionError(authError?.message??"Inicia sessão para consultar os treinos.");setSessionLoading(false);return}
+ // Keep the athlete agenda independent of the coach's recent-session limit.
+ const [r,first]=await Promise.all([
   supabase.from("training_sessions").select("id,team_id,title,starts_at,ends_at,location,status").order("starts_at",{ascending:false}).limit(100),
-  supabase.from("training_session_participants").select("session_id,confirmation_status,attendance_status").eq("user_id",user.id)
+  supabase.from("training_session_participants").select("session_id,confirmation_status,attendance_status,training_sessions!inner(id,team_id,title,starts_at,ends_at,location,status)").eq("user_id",user.id).order("session_id").range(0,199)
  ]);
  if(!active)return;
+ const assigned:Session[]=[];
+ const own:Record<string,{confirmation_status:string|null;attendance_status:string|null}>={};
+ let page=first,offset=0;
+ while(!page.error){
+  const rows=page.data??[];
+  for(const x of rows){
+   const session=(Array.isArray(x.training_sessions)?x.training_sessions[0]:x.training_sessions) as Session|null;
+   if(session){assigned.push(session);own[x.session_id]={confirmation_status:x.confirmation_status,attendance_status:x.attendance_status}}
+  }
+  if(rows.length<200)break;
+  offset+=200;
+  page=await supabase.from("training_session_participants").select("session_id,confirmation_status,attendance_status,training_sessions!inner(id,team_id,title,starts_at,ends_at,location,status)").eq("user_id",user.id).order("session_id").range(offset,offset+199);
+  if(!active)return;
+ }
  setSessions(r.data??[]);
- setParticipation(Object.fromEntries((p.data??[]).map(x=>[x.session_id,{confirmation_status:x.confirmation_status,attendance_status:x.attendance_status}])));
- setSessionError(r.error?.message??p.error?.message??"");
+ setAssigned(assigned);
+ setParticipation(own);
+ setSessionError(r.error?.message??page.error?.message??"");
  setSessionLoading(false);
  }void loadSessions();return()=>{active=false}},[revision]);
  const [confirmationBusy,setConfirmationBusy]=useState<string|null>(null);
@@ -138,7 +155,7 @@ export default function TrainingPage(){
   {confirmationFeedback[s.id]&&<p role="status">{confirmationFeedback[s.id]}</p>}
  </div>}</li>;
  const coachedSessions=sessions.filter(s=>teams.some(t=>t.id===s.team_id));
- const assignedSessions=sessions.filter(s=>Object.prototype.hasOwnProperty.call(participation,s.id));
+ const assignedSessions=assigned;
  const now=Date.now();
  const upcomingSessions=assignedSessions.filter(s=>Date.parse(s.ends_at)>=now).sort((a,b)=>Date.parse(a.starts_at)-Date.parse(b.starts_at));
  const pastSessions=assignedSessions.filter(s=>Date.parse(s.ends_at)<now).sort((a,b)=>Date.parse(b.starts_at)-Date.parse(a.starts_at));
